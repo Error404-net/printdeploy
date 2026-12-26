@@ -3,7 +3,7 @@ import base64, hashlib, io, json, os, shlex, shutil, socket, tempfile, threading
 from cryptography.hazmat.primitives import hashes, hmac
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from app import console, creds, cups, discovery, installer, keys, monitor, publisher, query
+from app import console, creds, cups, discovery, installer, keys, monitor, package, publisher, query
 from app.inf import printer_models
 from app.main import create_app
 from app.store import Invalid, Store
@@ -165,6 +165,50 @@ class Tests(unittest.TestCase):
         self.publish(pid, csrf)
         self.assertEqual(sum(m == "POST" and p.endswith("/mobileApps") for m, p, _ in self.intune.calls), 1)
         self.assertNotEqual(json.loads(self.intune.contents.read("printer.json"))["revision"], config["revision"])
+
+    def test_presets_validated_and_baked_into_the_package(self):
+        self.store.add_driver("acme.zip", driver_zip())
+        driver_id = next(iter(self.store.drivers()))
+        form = {"name": "Fiery", "address": "10.1.2.3", "protocol": "raw", "port": "9100",
+                "driver": f"{driver_id}|Acme Label 100", "target_type": "all_devices", "intent": "required",
+                "presets": "Draft|simplex|0|\nLetterhead|duplex|1|1"}
+        printer = self.store.validate(form)
+        self.assertEqual(printer["presets"], [
+            {"name": "Draft", "duplex": "OneSided", "color": False, "collate": None},
+            {"name": "Letterhead", "duplex": "TwoSidedLongEdge", "color": True, "collate": True}])
+        with self.assertRaises(Invalid):
+            self.store.validate({**form, "presets": "Draft|simplex|0|\nDraft|duplex|1|1"})  # duplicate name
+        with self.assertRaises(Invalid):
+            self.store.validate({**form, "presets": "Draft|sideways||"})  # bad duplex
+        config = package.device_config(printer)
+        self.assertEqual(config["presets"][0]["name"], "Draft")
+        self.assertEqual(config["presets"][1]["duplex"], "TwoSidedLongEdge")
+
+    def test_companion_app_uploaded_and_published_alongside_its_printer(self):
+        csrf = self.sign_in()
+        self.web.post("/drivers", data={"csrf": csrf, "driver": (driver_zip(), "acme.zip")})
+        driver_id = next(iter(self.store.drivers()))
+        with self.assertRaises(Invalid):
+            self.store.add_companion("tool.zip", driver_zip({"d/acme.inf": INF}), "Tool", "missing.exe",
+                                     "setup.exe /S", "setup.exe /x", r"C:\Program Files\Tool\tool.exe")
+        companion_id = self.store.add_companion(
+            "tool.zip", driver_zip({"setup.exe": "x"}), "Status Tool", "setup.exe",
+            "setup.exe /S", "setup.exe /uninstall /S", r"C:\Program Files\Tool\tool.exe")
+        self.assertEqual(self.store.companions()[companion_id]["name"], "Status Tool")
+
+        form = {"csrf": csrf, "name": "Dock", "address": "10.1.2.3", "protocol": "raw", "port": "9100",
+                "driver": f"{driver_id}|Acme Label 100", "target_type": "all_devices", "intent": "required",
+                "companion_id": companion_id}
+        self.web.post("/printers/new", data=form)
+        pid = next(iter(self.store.printers()))
+        self.publish(pid, csrf)
+
+        created = [c[2] for c in self.intune.calls if c[0] == "POST" and c[1].endswith("/mobileApps")]
+        self.assertEqual({a["displayName"] for a in created}, {"Printer - Dock", "Companion - Status Tool"})
+        companion_body = next(a for a in created if a["displayName"] == "Companion - Status Tool")
+        self.assertEqual(companion_body["installCommandLine"], "setup.exe /S")
+        self.assertEqual(companion_body["detectionRules"][0]["fileOrFolderName"], "tool.exe")
+        self.assertIsNotNone(self.store.companions()[companion_id]["app_id"])
 
     def publish(self, pid, csrf):
         self.web.post(f"/printers/{pid}/publish", data={"csrf": csrf})

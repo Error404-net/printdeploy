@@ -16,6 +16,9 @@ from .inf import printer_models
 
 MAX_BYTES = 500 * 1024 * 1024
 MAX_FILES = 5000
+DUPLEX = {"": "", "simplex": "OneSided", "duplex": "TwoSidedLongEdge", "duplex-short": "TwoSidedShortEdge",
+          "onesided": "OneSided", "twosidedlongedge": "TwoSidedLongEdge", "twosidedshortedge": "TwoSidedShortEdge"}
+TRISTATE = {"": None, "1": True, "0": False}
 
 
 class Invalid(ValueError):
@@ -82,6 +85,59 @@ class Store:
             drivers[driver_id] = {"name": Path(filename).name, "models": sorted(models)}
             self._write("drivers.json", drivers)
         return driver_id
+
+    def companions(self):
+        return self._read("companions.json")
+
+    def companion_dir(self, companion_id):
+        return self.root / "companions" / companion_id
+
+    def add_companion(self, filename, fileobj, name, setup, install_cmd, uninstall_cmd, detect_path):
+        """Unpacks an uploaded companion installer -- e.g. a vendor status monitor or forms tool
+        deployed alongside a printer's driver. PrintDeploy runs the admin's own install/uninstall
+        command lines as-is; it never inspects or modifies this payload."""
+        name = (name or "").strip() or Path(filename).stem
+        if not re.fullmatch(r"[^\\,!\x00-\x1f]{1,120}", name):
+            raise Invalid("Companion name cannot contain \\ , or !")
+        setup, install_cmd, uninstall_cmd, detect_path = ((s or "").strip() for s in
+                                                           (setup, install_cmd, uninstall_cmd, detect_path))
+        companion_id = uuid.uuid4().hex
+        target = self.companion_dir(companion_id)
+        try:
+            with zipfile.ZipFile(fileobj) as z:
+                infos = z.infolist()
+                if len(infos) > MAX_FILES or sum(i.file_size for i in infos) > MAX_BYTES:
+                    raise Invalid("Companion archive is too large.")
+                for info in infos:
+                    p = PurePosixPath(info.filename.replace("\\", "/"))
+                    if p.is_absolute() or ".." in p.parts or ":" in info.filename:
+                        raise Invalid("Companion archive contains an unsafe path.")
+                z.extractall(target)
+            setup_path = target / PurePosixPath(setup.replace("\\", "/"))
+            if not setup.strip() or ".." in PurePosixPath(setup.replace("\\", "/")).parts or not setup_path.is_file():
+                raise Invalid(f"'{setup}' is not a file in the archive.")
+            if not install_cmd.strip():
+                raise Invalid("An install command is required.")
+            if not re.fullmatch(r"[A-Za-z]:\\[^\x00-\x1f]{1,250}", detect_path.strip()):
+                raise Invalid("Detection path must be a full Windows path, e.g. C:\\Program Files\\App\\app.exe")
+        except zipfile.BadZipFile:
+            raise Invalid("That file is not a zip archive.")
+        except Exception:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+        with self.lock:
+            companions = self.companions()
+            companions[companion_id] = {"id": companion_id, "name": name, "setup": setup.strip(),
+                                        "install_cmd": install_cmd.strip(), "uninstall_cmd": uninstall_cmd.strip(),
+                                        "detect_path": detect_path.strip(), "app_id": None}
+            self._write("companions.json", companions)
+        return companion_id
+
+    def save_companion(self, companion):
+        with self.lock:
+            companions = self.companions()
+            companions[companion["id"]] = companion
+            self._write("companions.json", companions)
 
     def printers(self):
         return self._read("printers.json")
@@ -178,8 +234,32 @@ class Store:
         cups_model = get("cups_model") or old.get("cups_model") or next(iter(CUPS_MODELS))
         if cups_model not in CUPS_MODELS:
             raise Invalid("Choose a macOS/Linux driver from the list.")
+        presets = []
+        seen = {name.lower()}
+        for line in get("presets").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            fields = [f.strip() for f in line.split("|")]
+            fields += [""] * (4 - len(fields))
+            pname, duplex, color, collate = fields[:4]
+            if not pname or not re.fullmatch(r"[^\\,!|\x00-\x1f]{1,100}", pname):
+                raise Invalid(f"'{pname}' is not a usable preset name.")
+            if pname.lower() in seen:
+                raise Invalid(f"Preset name '{pname}' is used twice (or matches the printer's own name).")
+            seen.add(pname.lower())
+            if duplex.lower() not in DUPLEX:
+                raise Invalid(f"'{duplex}' is not a duplex mode (simplex, duplex, duplex-short, or blank).")
+            if color not in TRISTATE or collate not in TRISTATE:
+                raise Invalid("Preset color/collate must be 1, 0, or blank.")
+            presets.append({"name": pname, "duplex": DUPLEX[duplex.lower()],
+                            "color": TRISTATE[color], "collate": TRISTATE[collate]})
+        companion_id = get("companion_id")
+        if companion_id and companion_id not in self.companions():
+            raise Invalid("Choose a valid companion app, or none.")
         return {"id": printer_id or uuid.uuid4().hex, "name": name, "address": address,
                 "protocol": protocol, "port": port, "queue": queue, "driver_id": driver_id,
                 "model": model, "subnets": subnets, "groups": groups, "intent": intent,
                 "target_type": target_type, "filter_name": get("filter_name"), "filter_mode": filter_mode,
-                "relay_via": relay_via, "cups_model": cups_model, "app_id": old.get("app_id"), "published": False}
+                "relay_via": relay_via, "cups_model": cups_model, "presets": presets,
+                "companion_id": companion_id, "app_id": old.get("app_id"), "published": False}

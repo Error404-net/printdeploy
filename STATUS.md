@@ -73,6 +73,26 @@ the same as a pilot on a real tenant, and the two should not be conflated when d
 - `setup/New-AppRegistration.ps1` now supports `-WhatIf` (one `ShouldProcess` guard around the
   whole create sequence, since each step needs the ID the last one returned) — a safe dry run
   before it creates real Entra resources. Parse-checked; not run against a real tenant.
+- **Output profiles and companion apps.** New this session (the user's own stated priority: "core
+  features"). Output profiles add named queues sharing a printer's port/driver, each with its own
+  duplex/color/collate default via the built-in, driver-agnostic `Set-PrintConfiguration` cmdlet —
+  not the vendor-private `SetPrinterDataEx` path flagged as a blocker when this was still
+  unbuilt. Adding, renaming, or dropping a profile is diffed against what was installed last
+  (tracked in the same `HKLM:\SOFTWARE\PrintDeploy\<id>` mark as the base printer) so a removed
+  profile's queue is actually removed, not orphaned. Companion apps are a *separate* Win32 app
+  (not bundled into the printer's own package) built from an admin-uploaded installer zip, the
+  admin's own raw install/uninstall command lines, and a native `win32LobAppFileSystemDetection`
+  rule — deliberately not a generated PowerShell wrapper, since there's no universal silent-install
+  convention across arbitrary vendor installers to wrap. Targeted to the same group(s)/devices as
+  the printer that references it; several printers can share one companion. Covered by new
+  PowerShell cases (presets: install/detect/rename/removal, against real PowerShell 7.4.6) and new
+  Python cases (preset validation, companion upload validation, and a real publish round-trip
+  confirming both a "Printer - ..." and a "Companion - ..." Win32 app body actually get created).
+  *Gap:* a companion is assigned alongside its printer, not declared as an Intune dependency of
+  it — no ordering guarantee between the two. *Gap:* preset detection checks only that the queue
+  exists, not that its print-ticket still matches (`Set-PrintConfiguration` has no cheap
+  read-back), so a hand-edited duplex/color setting on a preset queue won't self-heal the way a
+  hand-edited base-printer port now does.
 - **Credential vault.** Fernet-encrypted (`VAULT_KEY`), per-printer web-console login and now also
   a per-printer SNMP write community, so bulk SNMP config doesn't need retyping it. Never returned
   by any API/UI; `VaultDisabled` if `VAULT_KEY` isn't set.
@@ -149,21 +169,7 @@ the same as a pilot on a real tenant, and the two should not be conflated when d
 
 ## Not built yet (ranked)
 
-1. **Virtual printer presets (Fiery/EFI-style).** Requested this session. Windows already supports
-   several printer queues bound to the same port/driver with different default print-ticket
-   settings (duplex, color mode, tray, finishing) — that's how real "Draft B/W," "Letterhead
-   Duplex," etc. icons work. The real design work: extend the printer model from one physical
-   printer → one queue to one physical printer → N named output profiles, each installed as its
-   own `Add-Printer` queue sharing the physical port, with its defaults pushed via the driver's own
-   config cmdlet (`Set-PrintConfiguration`) or `SetPrinterDataEx`, which is driver-specific and
-   needs per-driver-family handling (a generic PCL/PS driver exposes different settings than a
-   vendor's own). Not started.
-2. **Companion application installs.** An optional vendor app (e.g. a status monitor or forms
-   tool) packaged and deployed alongside the driver, reusing the existing Win32 packaging
-   pipeline. Needs: an upload slot for a second payload per printer, and a second
-   install/uninstall/detect script pattern, or a second Win32 app per printer linked by a
-   "required by" dependency in Intune. Not started.
-3. **Azure "Deploy to Azure" button.** `app/installer.py` and the `/install` first-run gate — the
+1. **Azure "Deploy to Azure" button.** `app/installer.py` and the `/install` first-run gate — the
    part of the story that happens the instant the app's own process boots against an empty data
    directory, whichever cloud button (or lack of one) got it there: a permission-consent screen
    (kept in step with the real scope list, never a separate description of it), optional
@@ -205,7 +211,7 @@ the same as a pilot on a real tenant, and the two should not be conflated when d
    App Service managed certificate — the standard Azure pattern, documented as genuinely
    two-phase (the bind step fails, not errors, until the records propagate) and never run
    against a real Azure DNS zone or App Service resource from here.
-4. **One app per site following a roaming device across sites.** A sibling PowerShell-only
+2. **One app per site following a roaming device across sites.** A sibling PowerShell-only
    project (`zebra-intune`) has an "Auto" mode: one package with every site's printer embedded,
    picked by the device's current subnet and re-picked as it roams — not just install-once-and-
    remove (which PrintDeploy now also has, see "Roaming removal and policy overrides" above).
@@ -213,11 +219,11 @@ the same as a pilot on a real tenant, and the two should not be conflated when d
    mappings sharing one app, not today's one-printer-one-app model) and was scoped out this
    session in favor of the smaller, backward-compatible fix. Worth a second look if fleets with
    many multi-site roaming users ask for it specifically.
-5. **Console-proxy relaying.** Extending the relay to tunnel the web-console proxy itself (not
+3. **Console-proxy relaying.** Extending the relay to tunnel the web-console proxy itself (not
    just SNMP/reachability), so "Open web page" also works for off-site printers. Needs a
    binary-safe HTTP-over-job-queue design; deferred because the existing proxy already has the
    "doesn't rewrite links" limitation above it, so a relayed version would inherit that too.
-6. **SharePoint tenant theme** as a fallback/extra source beyond Entra company branding.
+4. **SharePoint tenant theme** as a fallback/extra source beyond Entra company branding.
 
 ## Security posture (unchanged this session, still true)
 

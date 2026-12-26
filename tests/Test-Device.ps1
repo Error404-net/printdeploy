@@ -3,7 +3,7 @@ $root = Split-Path $PSScriptRoot
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "pdtest$PID"
 New-Item $tmp -ItemType Directory -Force | Out-Null
 Copy-Item "$root/app/device/*.ps1" $tmp
-$global:reg = @{}; $global:printers = @{}; $global:ports = @{}; $global:tasks = @{}; $global:fail = 0
+$global:reg = @{}; $global:printers = @{}; $global:ports = @{}; $global:tasks = @{}; $global:tickets = @{}; $global:fail = 0
 $env:ProgramData = $tmp
 function Check($label, $ok) { if ($ok) { "PASS  $label" } else { "FAIL  $label"; $global:fail++ } }
 function Set-Service {} ; function Start-Service {}
@@ -20,6 +20,7 @@ function Get-Printer { param($Name, $ErrorAction) $global:printers[$Name] }
 function Add-Printer { param($Name, $PortName, $DriverName) $global:printers[$Name] = [pscustomobject]@{ Name = $Name; PortName = $PortName } }
 function Set-Printer { param($Name, $PortName, $DriverName) Add-Printer $Name $PortName }
 function Remove-Printer { param($Name, $ErrorAction) $global:printers.Remove($Name) }
+function Set-PrintConfiguration { param($PrinterName, $DuplexingMode, $Color, $Collate) $global:tickets[$PrinterName] = @{ Duplex = $DuplexingMode; Color = $Color; Collate = $Collate } }
 function Copy-Item { param($Path, $Destination, [switch]$Force) }
 function Get-ScheduledTask { param($TaskName, $ErrorAction) if ($global:tasks.ContainsKey($TaskName)) { $true } }
 function Register-ScheduledTask { param($TaskName, $Action, $Trigger, $Settings, $User, [switch]$Force) $global:tasks[$TaskName] = $true }
@@ -80,6 +81,27 @@ Check 'detect reflects the active override' ((Run detect.ps1) -eq 0)
 $global:reg.Remove('HKLM:\SOFTWARE\Policies\PrintDeploy\Overrides')
 Check 'removing the override is detected as drift too' ((Run detect.ps1) -eq 1)
 Check 'reinstall falls back to the baked address' ((Run Install-Printer.ps1) -eq 0 -and $global:printers['Dock'].PortName -eq 'PD_10.1.1.1_9100')
+
+# Output profiles: extra queues sharing the base printer's port/driver, with their own
+# print-ticket defaults, added/renamed/removed as the preset list changes across revisions.
+$global:reg = @{}; $global:printers = @{}; $global:ports = @{}; $global:tasks = @{}; $global:tickets = @{}
+$pr = @{ id = 'p4'; name = 'Fiery'; address = '10.3.3.3'; protocol = 'raw'; port = 9100; queue = ''
+         model = 'M'; revision = 'r1'; subnets = @()
+         presets = @(@{ name = 'Draft'; duplex = $null; color = $false; collate = $null },
+                    @{ name = 'Letterhead'; duplex = 'TwoSidedLongEdge'; color = $null; collate = $true }) }
+Use-Config $pr
+Check 'install creates preset queues' ((Run Install-Printer.ps1) -eq 0 -and
+    $global:printers["Fiery (Draft)"].PortName -eq 'PD_10.3.3.3_9100' -and $global:printers['Fiery (Letterhead)'])
+Check 'preset tickets applied' ($global:tickets['Fiery (Draft)'].Color -eq $false -and
+    $global:tickets['Fiery (Letterhead)'].Duplex -eq 'TwoSidedLongEdge' -and $global:tickets['Fiery (Letterhead)'].Collate -eq $true)
+Check 'detected with presets present' ((Run detect.ps1) -eq 0)
+$global:printers.Remove('Fiery (Letterhead)')
+Check 'missing preset queue is drift' ((Run detect.ps1) -eq 1)
+$pr.presets = @(@{ name = 'Draft'; duplex = $null; color = $false; collate = $null }); $pr.revision = 'r2'; Use-Config $pr
+Check 'dropping a preset removes its queue' ((Run Install-Printer.ps1) -eq 0 -and
+    $global:printers['Fiery (Draft)'] -and -not $global:printers['Fiery (Letterhead)'])
+Check 'uninstall removes remaining preset queues too' ((Run Uninstall-Printer.ps1) -eq 0 -and
+    -not $global:printers['Fiery'] -and -not $global:printers['Fiery (Draft)'])
 
 Microsoft.PowerShell.Management\Remove-Item $tmp -Recurse -Force
 $err = $null

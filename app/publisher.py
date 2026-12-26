@@ -120,21 +120,68 @@ def target_spec(printer):
             "filter": printer.get("filter_name") or "", "filter_mode": printer.get("filter_mode") or "include"}
 
 
-def publish(graph, printer, driver_dir, save, progress):
-    """Publishes and assigns. `save` persists the printer as soon as the app id is known."""
+def companion_body(companion):
+    path = companion["detect_path"].rsplit("\\", 1)
+    folder, filename = path if len(path) == 2 else (".", path[0])
+    return {
+        "@odata.type": APP,
+        "displayName": f"Companion - {companion['name']}",
+        "description": "Installed alongside a printer; see PrintDeploy.",
+        "publisher": "PrintDeploy",
+        "notes": f"printdeploy-companion:{companion['id']}",
+        "fileName": "IntunePackage.intunewin",
+        "setupFilePath": companion["setup"],
+        "installCommandLine": companion["install_cmd"],
+        "uninstallCommandLine": companion["uninstall_cmd"],
+        "installExperience": {"runAsAccount": "system", "deviceRestartBehavior": "suppress"},
+        "allowedArchitectures": "x64",
+        "applicableArchitectures": "none",
+        "minimumSupportedWindowsRelease": "2H20",
+        "returnCodes": [{"returnCode": 0, "type": "success"}, {"returnCode": 3010, "type": "softReboot"},
+                        {"returnCode": 1618, "type": "retry"}],
+        # A native detection rule, not a PowerShell script: this is an arbitrary third-party
+        # installer, so "the file it leaves behind exists" is the only universal signal available.
+        "detectionRules": [{"@odata.type": "#microsoft.graph.win32LobAppFileSystemDetection",
+                            "path": folder, "fileOrFolderName": filename,
+                            "detectionType": "exists", "check32BitOn64System": False}],
+        "requirementRules": [],
+    }
+
+
+def publish_companion(graph, store, companion_id, assignment_targets, intent, progress):
+    """Publishes a companion app with the same targets/intent as the printer that references it.
+    Several printers can share one companion; it is re-published (update-in-place, same app_id)
+    each time any of them publishes, rather than tracked per-printer -- simpler, at the cost of
+    re-uploading unchanged content if nothing about the companion actually changed."""
+    companion = store.companions()[companion_id]
+    content, meta = package.build_companion(store.companion_dir(companion_id), companion["setup"])
+
+    def remember(app_id):
+        companion["app_id"] = app_id
+        store.save_companion(companion)
+
+    publish_app(graph, companion.get("app_id"), companion_body(companion), content, meta,
+               assignment_targets, intent, remember, progress)
+
+
+def publish(graph, store, printer, progress):
+    """Publishes and assigns the printer (and its companion app, if it has one)."""
     progress("Checking target")
     assignment_targets = targets.resolve(graph, target_spec(printer))
+    if printer.get("companion_id") and printer["companion_id"] in store.companions():
+        progress("Publishing companion app")
+        publish_companion(graph, store, printer["companion_id"], assignment_targets, printer["intent"], progress)
     progress("Building package")
-    content, meta = package.build(printer, driver_dir)
+    content, meta = package.build(printer, store.driver_dir(printer["driver_id"]))
 
     def remember(app_id):
         printer["app_id"] = app_id
-        save(printer)
+        store.save_printer(printer)
 
     publish_app(graph, printer.get("app_id"), app_body(printer), content, meta, assignment_targets,
                 printer["intent"], remember, progress)
     printer["published"] = True
-    save(printer)
+    store.save_printer(printer)
     progress("Done")
 
 

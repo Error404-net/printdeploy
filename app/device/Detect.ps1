@@ -17,5 +17,11 @@ if ($override) {
 }
 $expected = if ($c.protocol -eq 'lpr') { "PD_LPR_${addr}_${queue}" } else { "PD_${addr}_${port}" }
 if ($printer.PortName -ne $expected) { exit 1 }
+
+# Each output profile is its own queue -- checked for existence only, not its full print-ticket
+# (duplex/color/collate), which Set-PrintConfiguration does not expose a cheap way to read back.
+foreach ($preset in $c.presets) {
+    if (-not (Get-Printer -Name "$($c.name) ($($preset.name))" -ErrorAction SilentlyContinue)) { exit 1 }
+}
 Write-Output 'Detected'
 exit 0

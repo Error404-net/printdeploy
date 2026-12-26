@@ -137,7 +137,8 @@ def create_app(data_dir, auth, secret_key, graph_factory=publisher.Graph, secure
 
     @app.get("/")
     def index():
-        return render_template("index.html", printers=store.printers(), drivers=store.drivers(), jobs=jobs,
+        return render_template("index.html", printers=store.printers(), drivers=store.drivers(),
+                               companions=store.companions(), jobs=jobs,
                                busy=any(j["running"] for j in jobs.values()))
 
     @app.post("/drivers")
@@ -149,6 +150,21 @@ def create_app(data_dir, auth, secret_key, graph_factory=publisher.Graph, secure
             store.add_driver(f.filename, f.stream)
             store.audit(session["user"], "driver.add", f.filename)
             flash("Driver added.")
+        except Invalid as e:
+            flash(str(e))
+        return redirect(url_for("index"))
+
+    @app.post("/companions")
+    def upload_companion():
+        f = request.files.get("companion")
+        try:
+            if not f or not f.filename:
+                raise Invalid("Choose a zip file.")
+            store.add_companion(f.filename, f.stream, request.form.get("name", ""),
+                                request.form.get("setup", ""), request.form.get("install_cmd", ""),
+                                request.form.get("uninstall_cmd", ""), request.form.get("detect_path", ""))
+            store.audit(session["user"], "companion.add", f.filename)
+            flash("Companion app added.")
         except Invalid as e:
             flash(str(e))
         return redirect(url_for("index"))
@@ -216,15 +232,20 @@ def create_app(data_dir, auth, secret_key, graph_factory=publisher.Graph, secure
             values = dict(current or {"protocol": "raw", "port": 9100, "intent": "required", "target_type": "group",
                                       "name": request.args.get("name"), "address": request.args.get("address")})
             if current:
+                def tristate(v):
+                    return "1" if v is True else "0" if v is False else ""
+                def preset_line(p):
+                    return "|".join([p["name"], (p["duplex"] or "").lower(), tristate(p["color"]), tristate(p["collate"])])
                 values.update(driver=f"{current['driver_id']}|{current['model']}",
-                              subnets="\n".join(current["subnets"]), groups="\n".join(current["groups"]))
+                              subnets="\n".join(current["subnets"]), groups="\n".join(current["groups"]),
+                              presets="\n".join(preset_line(p) for p in current.get("presets") or []))
         token = auth.token(session["sid"])
         try:
             filters = targets.list_filters(graph_factory(token)) if token else []
         except (Invalid, publisher.PublishError):
             filters = []  # filters are a nicety; a down Graph call should not block adding a printer
-        return render_template("edit.html", v=values, drivers=store.drivers(), printer_id=printer_id,
-                              has_creds=printer_id and creds.has_saved(store, printer_id),
+        return render_template("edit.html", v=values, drivers=store.drivers(), companions=store.companions(),
+                              printer_id=printer_id, has_creds=printer_id and creds.has_saved(store, printer_id),
                               has_snmp=printer_id and creds.has_saved(store, printer_id, kind="snmp"),
                               cred_finding=printer_id and creds.finding(store, printer_id),
                               allow_cred_check=allow_cred_check, allow_ai_onboarding=allow_ai_onboarding, filters=filters)
@@ -246,8 +267,7 @@ def create_app(data_dir, auth, secret_key, graph_factory=publisher.Graph, secure
             for i in todo:
                 job, printer = jobs[i], store.printers()[i]
                 try:
-                    publisher.publish(graph_factory(token()), printer, store.driver_dir(printer["driver_id"]),
-                                      store.save_printer, lambda s: job.update(status=s))
+                    publisher.publish(graph_factory(token()), store, printer, lambda s: job.update(status=s))
                     store.audit(user, "printer.publish", printer)
                 except Exception as e:  # shown to the admin, not swallowed
                     app.logger.exception("publish failed")

@@ -32,6 +32,15 @@
 <option value="{{ value }}" {{ 'selected' if v.intent == value }}>{{ text }}</option>{% endfor %}</select>
 <label for="subnets">Only on these subnets <small>Optional, e.g. 10.1.0.0/16. Leave empty to install anywhere.</small></label>
 <textarea id="subnets" name="subnets" rows="2">{{ v.subnets }}</textarea>
+<label for="presets">Output profiles <small>Optional, one per line: <code>name|duplex|color|collate</code>. Each
+becomes its own queue sharing this printer's port and driver, named "{{ v.name or 'Printer' }} (name)". duplex is
+<code>simplex</code>, <code>duplex</code>, <code>duplex-short</code>, or blank to leave the driver's default; color
+and collate are <code>1</code>, <code>0</code>, or blank. Example: <code>Letterhead Duplex|duplex|1|</code></small></label>
+<textarea id="presets" name="presets" rows="3">{{ v.presets }}</textarea>
+<label for="companion_id">Companion app <small>Optional. Installed and removed alongside this printer, targeting
+the same group(s)/devices. Upload one from the Printers page first.</small></label>
+<select id="companion_id" name="companion_id"><option value="">None</option>
+{% for id, c in companions.items() %}<option value="{{ id }}" {{ 'selected' if v.companion_id == id }}>{{ c.name }}</option>{% endfor %}</select>
 <label for="cups">Driver on macOS and Linux</label><select id="cups" name="cups_model">
 {% for value, text in [('drv:///sample.drv/generic.ppd','Generic PostScript'),('drv:///sample.drv/generpcl.ppd','Generic PCL'),('drv:///sample.drv/zebra.ppd','Zebra ZPL'),('everywhere','IPP Everywhere (driverless)')] %}
 <option value="{{ value }}" {{ 'selected' if v.cups_model == value }}>{{ text }}</option>{% endfor %}</select>

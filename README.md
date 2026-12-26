@@ -83,6 +83,28 @@ which stays the same regardless of what triggered that boot. See
 3. Review, then click **Publish to Intune**. Editing and publishing again
    updates the same app; it does not create a second one.
 
+## [ OUTPUT PROFILES AND COMPANION APPS ]
+- **Output profiles** add named queues sharing one printer's port and driver,
+  each with its own duplex/color/collate default (via the built-in
+  `Set-PrintConfiguration`, so it works across driver families, not just one
+  vendor's) -- the same idea as a Fiery/EFI "Draft B/W" or "Letterhead
+  Duplex" icon. One per line on the printer form: `name|duplex|color|collate`
+  -- duplex is `simplex`, `duplex`, `duplex-short`, or blank to leave the
+  driver's own default; color/collate are `1`, `0`, or blank. Renaming or
+  removing a profile removes its queue on the next publish; it is not left
+  behind.
+- **Companion apps** install a second, unrelated vendor app (a status
+  monitor, a forms tool) alongside the printer, as its own separate Win32
+  app targeting the same group(s)/devices -- not bundled inside the
+  printer's own package. Upload the installer as a zip from the Printers
+  page, plus its silent install/uninstall command lines and a full path
+  that only exists after a successful install (Intune's own file-detection
+  rule checks it; PrintDeploy does not inspect the installer itself). Pick
+  it on the printer's edit page. Several printers can share one companion.
+  *Gap:* installed independently, not as a declared Intune dependency of the
+  printer app -- both are targeted together, but there is no ordering
+  guarantee between them.
+
 ## [ QUERY AND IMPORT ]
 - **Query** checks that the print port answers, then reads model and serial
   over SNMP v1. This needs the container to reach the printer directly

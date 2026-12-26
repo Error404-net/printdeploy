@@ -34,4 +34,26 @@
 <input type="hidden" name="csrf" value="{{ session.csrf }}">
 <label for="driver">Driver zip <small>The folder with the .inf, .cat and driver files, zipped.</small></label>
 <input id="driver" type="file" name="driver" accept=".zip" required> <button>Upload</button></form>
+
+<h2>Companion apps</h2>
+<small>An optional vendor app (status monitor, forms tool, ...) installed and removed alongside a
+printer. PrintDeploy runs your own install/uninstall commands as-is and never inspects this payload.</small>
+{% if companions %}<table><tr><th>Name</th><th>Install command</th><th>Detects via</th></tr>
+{% for c in companions.values() %}<tr><td>{{ c.name }}</td><td><code>{{ c.install_cmd }}</code></td><td>{{ c.detect_path }}</td></tr>{% endfor %}</table>
+{% endif %}
+<form method="post" action="{{ url_for('upload_companion') }}" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="companion_name">Name</label><input id="companion_name" name="name" placeholder="e.g. Zebra Setup Utility">
+<label for="companion">Installer zip <small>Everything the installer needs, zipped.</small></label>
+<input id="companion" type="file" name="companion" accept=".zip" required>
+<label for="companion_setup">Entry file <small>Path inside the zip, e.g. setup.exe</small></label>
+<input id="companion_setup" name="setup" placeholder="setup.exe" required>
+<label for="companion_install">Install command <small>Run exactly as typed, e.g. <code>setup.exe /S</code></small></label>
+<input id="companion_install" name="install_cmd" placeholder="setup.exe /S" required>
+<label for="companion_uninstall">Uninstall command</label>
+<input id="companion_uninstall" name="uninstall_cmd" placeholder="setup.exe /uninstall /S">
+<label for="companion_detect">Detects installed via <small>A full path that exists only after a successful
+install, e.g. a file the installer leaves behind.</small></label>
+<input id="companion_detect" name="detect_path" placeholder="C:\Program Files\Vendor\app.exe" required>
+<p><button>Upload</button></p></form>
 {% endblock %}

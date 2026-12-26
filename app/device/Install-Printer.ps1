@@ -49,6 +49,31 @@ try {
     Set-ItemProperty $key -Name Name -Value $c.name
     Set-ItemProperty $key -Name Revision -Value $c.revision
 
+    # Output profiles: extra named queues sharing this printer's port and driver, with their own
+    # print-ticket defaults via the built-in Set-PrintConfiguration cmdlet -- driver-agnostic,
+    # unlike a vendor's own SetPrinterDataEx. A field left blank on a preset keeps the driver's
+    # own default rather than forcing one.
+    $wanted = @()
+    foreach ($preset in $c.presets) {
+        $pname = "$($c.name) ($($preset.name))"
+        $wanted += $pname
+        if (Get-Printer -Name $pname -ErrorAction SilentlyContinue) {
+            Set-Printer -Name $pname -PortName $port -DriverName $c.model
+        } else {
+            Add-Printer -Name $pname -PortName $port -DriverName $c.model
+        }
+        $ticket = @{ PrinterName = $pname }
+        if ($preset.duplex) { $ticket.DuplexingMode = $preset.duplex }
+        if ($null -ne $preset.color) { $ticket.Color = $preset.color }
+        if ($null -ne $preset.collate) { $ticket.Collate = $preset.collate }
+        Set-PrintConfiguration @ticket
+    }
+    $prevPresets = @((Get-ItemProperty $key -ErrorAction SilentlyContinue).Presets -split ',' | Where-Object { $_ })
+    foreach ($stale in $prevPresets) {
+        if ($stale -notin $wanted) { Remove-Printer -Name $stale -ErrorAction SilentlyContinue }
+    }
+    Set-ItemProperty $key -Name Presets -Value ($wanted -join ',')
+
     # Only a subnet-targeted printer needs the roaming check -- one with no subnets stays
     # installed everywhere, so there is nowhere for it to "leave".
     if ($c.subnets -and $c.subnets.Count -gt 0) {
