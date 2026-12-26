@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>{{ 'Edit printer' if printer_id else 'Add printer' }}</h2>
+<form method="post">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="name">Printer name</label><input id="name" name="name" value="{{ v.name }}" required>
+<label for="driver">Driver model</label><select id="driver" name="driver" required>
+{% for id, d in drivers.items() %}<optgroup label="{{ d.name }}">
+{% for m in d.models %}<option value="{{ id }}|{{ m }}" {{ 'selected' if v.driver == id ~ '|' ~ m }}>{{ m }}</option>{% endfor %}
+</optgroup>{% endfor %}</select>
+<label for="address">IP address or host name</label><input id="address" name="address" value="{{ v.address }}" required>
+<label for="protocol">Protocol</label><select id="protocol" name="protocol">
+<option value="raw" {{ 'selected' if v.protocol == 'raw' }}>Raw TCP</option>
+<option value="lpr" {{ 'selected' if v.protocol == 'lpr' }}>LPR</option></select>
+<label for="port">Port <small>Raw TCP only.</small></label><input id="port" name="port" value="{{ v.port }}">
+<label for="queue">Queue <small>LPR only.</small></label><input id="queue" name="queue" value="{{ v.queue }}">
+<label for="target_type">Who gets this printer</label><select id="target_type" name="target_type" onchange="document.getElementById('groups-row').style.display = this.value == 'group' ? '' : 'none'">
+<option value="group" {{ 'selected' if v.target_type != 'all_devices' }}>Specific group(s)</option>
+<option value="all_devices" {{ 'selected' if v.target_type == 'all_devices' }}>All devices</option></select>
+<div id="groups-row" style="display:{{ 'none' if v.target_type == 'all_devices' else '' }}">
+<label for="groups">Entra groups <small>One exact name per line. Nested members are included.</small></label>
+<textarea id="groups" name="groups" rows="3">{{ v.groups }}</textarea></div>
+<label for="filter_name">Narrow with an assignment filter <small>Optional. Manage filters on the Groups page.</small></label>
+<select id="filter_name" name="filter_name"><option value="">None</option>
+{% for f in filters %}<option value="{{ f.displayName }}" {{ 'selected' if v.filter_name == f.displayName }}>{{ f.displayName }}</option>{% endfor %}</select>
+<select name="filter_mode"><option value="include" {{ 'selected' if v.filter_mode != 'exclude' }}>Include matching devices</option>
+<option value="exclude" {{ 'selected' if v.filter_mode == 'exclude' }}>Exclude matching devices</option></select>
+<label for="relay_via">Relay SNMP/status checks through <small>Leave blank if this server can reach the printer directly. Otherwise, the exact device name of a workstation running the Discovery agent on the printer's network.</small></label>
+<input id="relay_via" name="relay_via" value="{{ v.relay_via }}" placeholder="e.g. BRANCH-PC01">
+<label for="intent">Assignment</label><select id="intent" name="intent">
+{% for value, text in [('required','Install automatically'),('available','Offer in Company Portal'),('uninstall','Remove from devices')] %}
+<option value="{{ value }}" {{ 'selected' if v.intent == value }}>{{ text }}</option>{% endfor %}</select>
+<label for="subnets">Only on these subnets <small>Optional, e.g. 10.1.0.0/16. Leave empty to install anywhere.</small></label>
+<textarea id="subnets" name="subnets" rows="2">{{ v.subnets }}</textarea>
+<label for="cups">Driver on macOS and Linux</label><select id="cups" name="cups_model">
+{% for value, text in [('drv:///sample.drv/generic.ppd','Generic PostScript'),('drv:///sample.drv/generpcl.ppd','Generic PCL'),('drv:///sample.drv/zebra.ppd','Zebra ZPL'),('everywhere','IPP Everywhere (driverless)')] %}
+<option value="{{ value }}" {{ 'selected' if v.cups_model == value }}>{{ text }}</option>{% endfor %}</select>
+<p><button class="primary">Review</button></p></form>
+{% if printer_id %}<p><a href="{{ url_for('cups_script', printer_id=printer_id) }}">Download macOS / Linux setup script</a></p>
+
+<h2>Web console sign-in</h2>
+{% if allow_cred_check %}<form method="post" action="{{ url_for('check_creds', printer_id=printer_id) }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<button>Check default credentials</button></form>
+{% if cred_finding %}<p>{{ 'Vulnerable to default credentials' if cred_finding.vulnerable else 'No default credentials worked' }} (checked {{ cred_finding.checked[:10] }}).</p>{% endif %}
+{% endif %}
+{% if has_creds %}<p><a class="button" href="{{ url_for('console_page', printer_id=printer_id) }}">Open web page</a>
+{% if allow_ai_onboarding %}<a class="button" href="{{ url_for('ai_onboard_page', printer_id=printer_id) }}">AI onboarding</a>{% endif %}
+<form method="post" action="{{ url_for('forget_creds', printer_id=printer_id) }}" style="display:inline"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button>Forget saved credentials</button></form></p>
+{% else %}<form method="post" action="{{ url_for('save_creds', printer_id=printer_id) }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="u">User</label><input id="u" name="user" value="admin">
+<label for="pw">Password</label><input id="pw" name="password" type="password">
+<p><button>Save credentials</button></p></form>{% endif %}
+{% endif %}
+
+{% if printer_id %}<h2>SNMP write community</h2> <small>Used for the bulk SNMP actions on the Printers page, so it doesn't need retyping.</small>
+{% if has_snmp %}<form method="post" action="{{ url_for('forget_snmp_creds', printer_id=printer_id) }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}"><button>Forget saved SNMP community</button></form>
+{% else %}<form method="post" action="{{ url_for('save_snmp_creds', printer_id=printer_id) }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="community">Write community</label><input id="community" name="community" type="password">
+<p><button>Save SNMP community</button></p></form>{% endif %}
+{% endif %}
+{% if printer_id %}<form method="post" action="{{ url_for('delete', printer_id=printer_id) }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<button>Remove from this tool</button> <small>To uninstall from devices, first publish with “Remove from devices”.</small></form>{% endif %}
+{% endblock %}

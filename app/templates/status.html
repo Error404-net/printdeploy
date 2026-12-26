@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>Printer status</h2>
+<table><tr><th>Printer</th><th>State</th><th>Supplies</th><th>Pages</th><th>Checked</th></tr>
+{% for id, p in printers.items() %}{% set s = status.get(id) %}
+<tr><td>{{ p.name }}</td><td>{% if not s %}Not checked{% elif s.online %}Online{% else %}<span class="error">Offline</span>{% endif %}</td>
+<td>{% for v in s.supplies if s %}{{ v }}%{{ ' ' }}{% endfor %}</td><td>{{ s.pages if s and s.pages is not none }}</td><td>{{ s.checked[:16] if s }}</td></tr>
+{% endfor %}</table>
+{% endblock %}

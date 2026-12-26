@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>Print groups <small>Security groups starting with {{ prefix }}</small></h2>
+{% if items %}<table><tr><th>Group</th><th>Printers</th></tr>
+{% for gr in items %}<tr><td><a href="{{ url_for('group_page', group_id=gr.id) }}">{{ gr.displayName }}</a></td>
+<td>{% for p in printers.values() if gr.displayName in p.groups %}{{ p.name }}{{ ', ' if not loop.last }}{% else %}None{% endfor %}</td></tr>{% endfor %}</table>
+{% else %}<p>No print groups yet.</p>{% endif %}
+<form method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="name">New group <small>{{ prefix }} is added for you.</small></label><input id="name" name="name" required>
+<label for="description">Description</label><input id="description" name="description">
+<p><button class="primary">Create in Entra</button></p></form>
+
+<h2>Assignment filters <small>Narrow a printer's target, e.g. to one model or OS build</small></h2>
+{% if filters %}<table><tr><th>Name</th><th>Rule</th></tr>
+{% for f in filters %}<tr><td>{{ f.displayName }}</td><td><code>{{ f.rule }}</code></td></tr>{% endfor %}</table>
+{% else %}<p>No filters yet.</p>{% endif %}
+<form method="post" action="{{ url_for('create_filter') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="fname">New filter name</label><input id="fname" name="name" required>
+<label for="rule">Rule <small>Intune filter syntax, e.g. (device.model -eq "ZT411") or (device.osVersion -startsWith "10.0.22")</small></label>
+<input id="rule" name="rule" required>
+<p><button>Create filter</button></p></form>
+{% endblock %}

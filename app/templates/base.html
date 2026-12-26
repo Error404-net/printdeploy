@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PrintDeploy</title>{% block head %}{% endblock %}
+<style>
+:root{color-scheme:light dark}
+body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:0 auto;padding:24px}
+h1{font-size:20px}h1 a{color:inherit;text-decoration:none}h2{font-size:16px;margin-top:32px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #8884}
+label{display:block;margin:14px 0 4px;font-weight:600}small{display:block;opacity:.7;font-weight:400}
+input,select,textarea{font:inherit;width:100%;max-width:460px;padding:7px;box-sizing:border-box}
+input[type=file]{width:auto}
+button,.button{font:inherit;padding:7px 16px;border:1px solid #8888;border-radius:6px;cursor:pointer;text-decoration:none;color:inherit;background:transparent}
+.primary{background:{{ brand_color }};border-color:{{ brand_color }};color:#fff}
+a{color:{{ brand_color }}}
+.flash{padding:10px 14px;border:1px solid #c80;border-radius:6px}.error{color:#c33}
+</style></head><body>
+<h1>{% if brand_logo %}<img src="{{ brand_logo }}" alt="" height="28" style="vertical-align:middle;margin-right:8px">{% endif %}<a href="{{ url_for('index') }}">PrintDeploy</a></h1>
+{% if session.user %}<p><a href="{{ url_for('wizard') }}">Quick setup</a> · <a href="{{ url_for('index') }}">Printers</a> · <a href="{{ url_for('groups_page') }}">Groups</a> · <a href="{{ url_for('status_page') }}">Status</a> · <a href="{{ url_for('usage_page') }}">Usage</a> · <a href="{{ url_for('discovery_page') }}">Discovery</a> · <a href="{{ url_for('keys_page') }}">API keys</a>
+· <a href="{{ url_for('diagnostics_page') }}">Diagnostics</a></p>{% endif %}
+{% for m in get_flashed_messages() %}<p class="flash">{{ m }}</p>{% endfor %}
+{% block body %}{% endblock %}
+</body></html>

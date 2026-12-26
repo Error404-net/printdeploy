@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block head %}{% if job.running %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block body %}
+<h2>Discovery settings</h2>
+<form method="post" action="{{ url_for('discovery_save') }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+{% for key, text in [('enabled','Discovery on'),('inventory','Report installed printers'),('scan','Scan the local network (ports 9100, 515, 631, SNMP, web page title)'),('usage','Record page counts per user and printer (no document names)')] %}
+<label><input type="checkbox" name="{{ key }}" style="width:auto" {{ 'checked' if s[key] }}> {{ text }}</label>{% endfor %}
+<label for="h">Run every (hours)</label><input id="h" name="interval_hours" value="{{ s.interval_hours }}">
+<label for="c">SNMP community</label><input id="c" name="community" value="{{ s.community }}">
+<label for="sc">Devices that scan <small>Device names, one per line. Others never scan.</small></label>
+<textarea id="sc" name="scanners" rows="2">{{ s.scanners|join('\n') }}</textarea>
+<label for="n">Scan only when the device is in <small>Optional subnets. Each device scans at most its own /24.</small></label>
+<textarea id="n" name="subnets" rows="2">{{ s.subnets|join('\n') }}</textarea>
+<label for="g">Device groups that run discovery <small>For usage reporting, include every PC that prints.</small></label>
+<textarea id="g" name="groups" rows="2">{{ s.groups|join('\n') }}</textarea>
+<p><button class="primary">Save</button> <small>Toggles and cadence apply at the agent's next hourly check.</small></p></form>
+<form method="post" action="{{ url_for('discovery_publish') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+<button {{ 'disabled' if job.running }}>Publish agent to these groups</button>
+<span class="{{ 'error' if job.error }}">{{ job.status }}</span></form>
+
+<h2>Found on the network</h2>
+{% if found %}<table><tr><th>Address</th><th>Printer</th><th>Details</th><th></th></tr>
+{% for f in found %}<tr><td>{{ f.address }}<br><small>seen by {{ f.device }}, {{ f.last_seen[:10] }}</small></td>
+<td>{{ f.model or f.system or f.web or 'Unidentified' }}</td>
+<td><small>ports {{ f.ports|join(', ') }}{% if f.serial %} · serial {{ f.serial }}{% endif %}{% if f.pages %} · {{ f.pages }} pages{% endif %}{% if f.supply_level %} · supply {{ f.supply_level }}/{{ f.supply_max }}{% endif %}</small></td>
+<td>{% if f.managed %}Managed{% else %}<a href="{{ url_for('edit', address=f.address, name=(f.model or 'Printer')[:60] ~ ' ' ~ f.address) }}">Add</a>
+<form method="post" action="{{ url_for('discovery_ignore') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="address" value="{{ f.address }}"><button>Ignore</button></form>{% endif %}</td></tr>
+{% endfor %}</table>{% else %}<p>Nothing reported yet.</p>{% endif %}
+
+<h2>Installed on devices</h2>
+{% if installed %}<table><tr><th>Device</th><th>Printers</th></tr>
+{% for device, d in installed.items() %}<tr><td>{{ device }}</td><td>{% for p in d.printers %}{{ p.name }} <small>{{ p.address or p.port }} · {{ p.driver }}</small><br>{% else %}None reported{% endfor %}</td></tr>
+{% endfor %}</table>{% else %}<p>Nothing reported yet.</p>{% endif %}
+{% endblock %}

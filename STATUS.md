@@ -1,0 +1,182 @@
+# PrintDeploy — status and build plan
+
+**Never run against a real Intune tenant, a real Windows/macOS/Linux device, or a real printer.**
+Everything below was verified against: a Python `unittest` suite that round-trips the real
+`.intunewin` AES-256-CBC+HMAC encryption and a fake Graph/Azure-Storage backend; real PowerShell
+7.4.6 running the device scripts against hand-rolled fake registry/printer/SNMP responders; the
+real `mcp` client library against a live server; and real headless-Chromium browser passes
+clicking through the actual web UI. That is real verification of the code's own logic — it is not
+the same as a pilot on a real tenant, and the two should not be conflated when deciding this is
+"done."
+
+## Built and verified this way
+
+- **Driver packaging and Intune publish.** Upload a driver zip → parse x64 models from the INF →
+  build a real `.intunewin` (via the open-source `kenchan0130/intunewin` Go tool) → create/update
+  a Win32 LOB app over Graph → chunked Azure Blob upload → commit → assign. Verified by decrypting
+  the actual encrypted payload in the test fixture, not just asserting calls were made.
+- **Assignment targeting.** A printer (or the discovery/relay agent) can target a named Entra
+  group, "all devices," or a group narrowed by an Intune assignment filter (create/list filters
+  from the Groups page). Added this session; covered by `test_targets_group_all_devices_and_filter`,
+  `test_publish_to_all_devices`, `test_groups_page_shows_and_creates_filters`.
+- **Entra group management.** Create/list/add/remove members for groups under a configurable
+  prefix, excluding role-assignable/dynamic groups so this app can't be used to escalate into an
+  arbitrary group.
+- **Quick setup wizard.** A "Simple mode" flow for 1–5 known printers: name + address + model per
+  row, one target (group or all devices) for the batch, one publish. Separate from the full
+  add/edit form, which still has every field (LPR, subnets, filters, macOS/Linux driver, relay).
+  Covered by `test_wizard_quick_setup`.
+- **Tenant branding.** The header color and square logo are pulled from Entra ID company branding
+  (`/organization/branding`) and cached for a day so normal pages cost no extra Graph call. Falls
+  back to a default color with no error if branding isn't set or the call fails.
+  *Gap:* SharePoint's own tenant theme is a different, unimplemented OAuth audience — only Entra
+  company branding is wired up; there is no literal "Brand Center" API to call.
+- **Discovery agent.** Opt-in, toggleable Win32 app: reports installed printers, does a capped
+  subnet/port scan plus SNMP reads on designated "scanner" devices, and collects print-job usage
+  (page counts/printer/user/time only — never document names) on a cadence.
+- **On-site relay.** New this session. The same agent now also runs a tight (~1/minute) poll loop
+  that claims short jobs (SNMP get/set, TCP reachability) the server enqueues for a named device,
+  and posts results back — so SNMP status/config and the "Query" button work even when the
+  PrintDeploy server itself can't route to the printer (e.g. it runs off-site while printers sit on
+  a branch LAN). A printer's "Relay SNMP/status checks through" field picks the on-site device.
+  Verified end-to-end over the real agent HTTP routes (`test_relay_api_end_to_end...`), not just
+  the queue logic.
+  *Gap:* only SNMP and reachability are relayed. The web-console proxy (below) is not — it still
+  needs direct reachability from the server.
+- **Credential vault.** Fernet-encrypted (`VAULT_KEY`), per-printer web-console login and now also
+  a per-printer SNMP write community, so bulk SNMP config doesn't need retyping it. Never returned
+  by any API/UI; `VaultDisabled` if `VAULT_KEY` isn't set.
+- **Default-credential check.** Opt-in (`ALLOW_CRED_CHECK`), 24h cooldown per printer, ~8 curated
+  defaults, reports only `vulnerable: true/false` — the actual credential is never persisted or
+  returned anywhere, including via the API/MCP (`test_api_cred_check_never_returns_password`).
+- **Web-console proxy.** Signs the admin into a printer's own web UI with the saved credential.
+  Always targets the printer's own stored address — verified it can't be redirected to another
+  host (no SSRF via this path).
+- **Bulk SNMP config.** Contact/location across many printers at once, using the saved SNMP
+  community, with relay support for printers that need it.
+- **API, OpenAPI spec, and MCP server.** One operation table drives all three. Scoped API keys.
+  Discovery data (untrusted, from the network) and `publish` power are deliberately documented as
+  a combination to avoid giving one key both.
+- **Print job submission.** `print_job` (API/MCP, scope `print:submit`) sends a base64 file to a
+  printer over raw TCP or LPR (a real RFC 1179 client, not just raw bytes), relayed through the
+  on-site agent when the printer needs one. Verified over real sockets implementing both wire
+  protocols, and end-to-end including the relay path (`test_printjob_raw_and_lpr_over_real_sockets`,
+  `test_print_job_api_direct_and_relayed`).
+- **Scan manager (scan to OneDrive).** New this session, off by default. A minimal hand-rolled
+  SMTP receiver (no stdlib option exists on Python 3.13; `smtpd` was removed) accepts "scan to
+  email" from any MFP, matches the recipient to an Entra user by `mailNickname`, and uploads
+  attachments to that user's OneDrive via Graph. Verified with a real SMTP conversation over a
+  real socket, not a mocked protocol. **This is the single biggest new trust-boundary expansion
+  in the app**: it opens an unauthenticated network listener and needs the application-level
+  `Files.ReadWrite.All` Graph permission — standing, tenant-wide read/write access to every
+  user's OneDrive. Gated behind its own setup-script switch (`-AllowScanManager`) so it is never
+  granted by accident. Scan-to-SMB and vendor scan-app (Ricoh/Xerox/HP embedded platform)
+  integration are explicitly not feasible here — no safe way to hand-roll an SMB server, no
+  access to vendor SDKs — and are not on the roadmap for that reason.
+- **AI onboarding.** New this session, off by default. For printers with no built-in config
+  plugin: an LLM reads the printer's own admin pages (forms extracted via a hand-rolled, safe
+  HTML parser — no new HTML-parsing dependency) and proposes a form submission to reach a
+  plain-language goal. **It never submits the form itself** — every proposal needs a human's
+  explicit "Apply." Fetches and proposed actions are refused outright if they'd target any host
+  other than the printer's own stored address, which matters because this is close to a textbook
+  prompt-injection target (an LLM acting on content it fetched itself, with write access to a
+  physical device). Verified end-to-end against a real local HTTP server over real sockets
+  (multi-step fetch-then-propose, cross-host refusal, step-limit cutoff, the full propose→apply
+  web flow); the LLM reasoning step itself is a scripted stand-in in tests, not a live Anthropic
+  API call — that part is unverified against the real API and has never run against a real
+  printer.
+- **Status/alerts, usage reporting, CSV export (with formula-injection guarding), macOS/Linux CUPS
+  setup script generation.**
+- **Diagnostics page.** New this session: the app's own self-check (`/diagnostics`) — packaging,
+  Graph token acquisition, the vault key, printer/driver consistency, discovery check-ins, stuck
+  relay jobs, and whether the scan manager / AI onboarding are actually configured (not just
+  whether their env flags are set — it reflects the app's real running config either way).
+  Verified with unit tests covering each check's ok/warn/fail branches.
+- **Demo environment (`demo/run_demo.py`).** New this session, built specifically so every
+  printer-facing feature above could be exercised for real without a tenant or hardware: a real
+  Fernet vault, three simulated printers each with a real SNMP UDP responder, real raw/LPR TCP
+  listeners and a real tiny HTTP admin page, a Python stand-in for the on-site relay agent, and
+  the same simulated-tenant fixture the automated test suite verifies against. Finding and fixing
+  three real bugs surfaced only by running this (not by the unit tests, which mock more): the
+  Diagnostics page reading raw env vars instead of the app's actual running config when AI
+  onboarding was turned on via a direct `create_app()` argument rather than an env var; a
+  hardcoded demo port that broke the relay poller's own HTTP calls; and a real one in
+  `demo/fake_printer.py` itself — its LPR listener didn't detect a closed connection on `recv()`
+  returning no bytes, so it spun at 100% CPU and starved every other thread's turn at the GIL
+  until the first affected request timed out. All three are fixed. This is the clearest
+  demonstration yet in this project that end-to-end manual testing catches classes of bug that
+  unit tests, which mock the very boundary where these lived, cannot.
+
+## Built, but with known rough edges
+
+- **Web-console proxy doesn't rewrite links**, so a printer whose UI loads other pages/assets by
+  absolute URL may partially break inside the proxy. Documented, not fixed.
+- **Relay's SNMP SET success signal** is inferred from whether the printer's SET reply decodes
+  (string echoed back vs. `null`), not a hard protocol guarantee for every vendor's agent.
+- **Azure deploy**: this sandbox has no Docker daemon and no `az`/`bicep` CLI, so the Dockerfile and
+  any ARM/Bicep template cannot be built or validated here — only hand-reviewed.
+
+## Not built yet (ranked)
+
+1. **Virtual printer presets (Fiery/EFI-style).** Requested this session. Windows already supports
+   several printer queues bound to the same port/driver with different default print-ticket
+   settings (duplex, color mode, tray, finishing) — that's how real "Draft B/W," "Letterhead
+   Duplex," etc. icons work. The real design work: extend the printer model from one physical
+   printer → one queue to one physical printer → N named output profiles, each installed as its
+   own `Add-Printer` queue sharing the physical port, with its defaults pushed via the driver's own
+   config cmdlet (`Set-PrintConfiguration`) or `SetPrinterDataEx`, which is driver-specific and
+   needs per-driver-family handling (a generic PCL/PS driver exposes different settings than a
+   vendor's own). Not started.
+2. **Companion application installs.** An optional vendor app (e.g. a status monitor or forms
+   tool) packaged and deployed alongside the driver, reusing the existing Win32 packaging
+   pipeline. Needs: an upload slot for a second payload per printer, and a second
+   install/uninstall/detect script pattern, or a second Win32 app per printer linked by a
+   "required by" dependency in Intune. Not started.
+3. **Azure "Deploy to Azure" button.** `app/installer.py` and the `/install` first-run gate — the
+   part of the story that happens the instant the app's own process boots against an empty data
+   directory, whichever cloud button (or lack of one) got it there: a permission-consent screen
+   (kept in step with the real scope list, never a separate description of it), optional
+   higher-trust permissions off by default, and generating this instance's own
+   `VAULT_KEY`/`SECRET_KEY` with real entropy. `demo/run_fresh_install_demo.py` runs this end to
+   end — install screen through publishing a printer to the simulated tenant and Diagnostics
+   showing no device has reported in yet. Covered by two automated tests (the install gate
+   redirecting until completed, and that installing twice is a no-op) plus a full manual run.
+
+   On top of that, `deploy/azuredeploy.json` is a real ARM template (App Service Linux container
+   + an Azure Files share mounted at `/data`), `.github/workflows/build-and-push.yml` builds and
+   publishes the image to GHCR on push, and `deploy/README.md` is the click-through guide and
+   README badge. This is **as distinct from an actual Azure Marketplace *listing*** — the latter
+   needs the admin's own Partner Center account, certification, and (for billed listings) the
+   SaaS fulfillment/metering API, none of which this session can set up on anyone's behalf — and
+   this session still has no `az` CLI or Azure subscription to deploy against. The template's
+   JSON was hand-validated (one real bug already caught this way: `newGuid()` is only legal as a
+   parameter default in ARM, not inline in a resource property — fixed by moving it to a
+   `secretKeySeed` parameter). A Docker daemon *did* turn out to be available in this session
+   (unlike earlier in the project), so the exact image the template deploys was actually built
+   from the Dockerfile and run with App Service's own inputs (env vars + a mounted volume
+   standing in for the Azure Files share) — and that caught a second, more serious real bug: the
+   image dropped to a non-root `app` user, but a freshly mounted volume keeps its own (root)
+   ownership, so the app couldn't write to `/data` and crashed on boot every time. Fixed with the
+   new `entrypoint.sh` — starts as root, `chown`s `DATA_DIR`, then drops privilege, falling back
+   to running as root (not crash-looping) if the mount won't allow `chown` at all. Re-verified
+   after the fix: the container boots, redirects to `/install`, and a real POST through
+   `/install` writes `install_state.json` into the mounted volume correctly. **Still only
+   paper-tested:** the ARM template's actual Azure resources (plan, storage account, file share,
+   the `azureStorageAccounts` mount config) have never been through a real `az deployment group
+   create`, and real Azure Files' CIFS mount behavior under the entrypoint's `chown` fallback is
+   unverified. deploy/README.md's "Honesty check" spells out exactly this line between what was
+   and wasn't tested, and tells the admin to validate and do a first deploy into a throwaway
+   resource group before trusting it with a real tenant.
+4. **Console-proxy relaying.** Extending the relay to tunnel the web-console proxy itself (not
+   just SNMP/reachability), so "Open web page" also works for off-site printers. Needs a
+   binary-safe HTTP-over-job-queue design; deferred because the existing proxy already has the
+   "doesn't rewrite links" limitation above it, so a relayed version would inherit that too.
+5. **SharePoint tenant theme** as a fallback/extra source beyond Entra company branding.
+
+## Security posture (unchanged this session, still true)
+
+Default-credential checking is opt-in, rate-limited, curated, and never discloses which credential
+worked. Credentials are encrypted at rest and never returned by any API. The console proxy and the
+relay's SNMP target only each printer's own already-validated stored address. Groups are restricted
+to a configurable prefix and exclude role-assignable/dynamic groups. Usage reporting never captures
+document names. API publish access is off by default and documented as a real risk when enabled.

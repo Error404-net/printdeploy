@@ -1,0 +1,4 @@
+flask>=3,<4
+msal>=1.28,<2
+requests>=2.31,<3
+waitress>=3,<4

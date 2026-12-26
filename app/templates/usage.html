@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>Usage <small>{{ jobs }} jobs recorded · <a href="{{ url_for('usage_export') }}">Download CSV</a></small></h2>
+{% for title, data in [('By user', by_user), ('By printer', by_printer)] %}
+<h2>{{ title }}</h2><table><tr><th></th><th>Jobs</th><th>Pages</th></tr>
+{% for name, t in data[:100] %}<tr><td>{{ name }}</td><td>{{ t[0] }}</td><td>{{ t[1] }}</td></tr>{% else %}<tr><td>Nothing yet.</td></tr>{% endfor %}</table>
+{% endfor %}
+{% endblock %}

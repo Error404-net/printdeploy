@@ -1,0 +1,155 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "appName": {
+      "type": "string",
+      "defaultValue": "printdeploy",
+      "metadata": {
+        "description": "The web app's name -- becomes https://<appName>.azurewebsites.net, globally unique across all of Azure, so pick something specific to you. You need this exact URL *before* deploying, to register it as the app registration's redirect URI (see deploy/README.md) -- that's why it isn't auto-generated with a random suffix."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": { "description": "Azure region for every resource." }
+    },
+    "sku": {
+      "type": "string",
+      "defaultValue": "B1",
+      "allowedValues": ["B1", "B2", "B3", "P0V3", "P1V3"],
+      "metadata": { "description": "App Service plan SKU. B1 is enough for most tenants." }
+    },
+    "containerImage": {
+      "type": "string",
+      "defaultValue": "ghcr.io/OWNER/REPO:latest",
+      "metadata": {
+        "description": "The image this app runs. Replace OWNER/REPO with your fork once .github/workflows/build-and-push.yml has built and pushed it to GHCR (or point this at any registry/image you control)."
+      }
+    },
+    "tenantId": {
+      "type": "string",
+      "metadata": { "description": "Your Entra tenant ID. From running setup/New-AppRegistration.ps1." }
+    },
+    "clientId": {
+      "type": "string",
+      "metadata": { "description": "The app registration's client (application) ID. From setup/New-AppRegistration.ps1." }
+    },
+    "clientSecret": {
+      "type": "securestring",
+      "metadata": { "description": "The app registration's client secret value. From setup/New-AppRegistration.ps1. Stored as an app setting; see deploy/README.md to move it into Key Vault instead." }
+    },
+    "groupPrefix": {
+      "type": "string",
+      "defaultValue": "SG-Print-",
+      "metadata": { "description": "Only Entra groups with this name prefix can be managed. Must match what you granted Group.ReadWrite.All over." }
+    },
+    "allowApiPublish": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": { "description": "Standing (app-only) Intune publish rights, usable with nobody signed in. Leave false unless you specifically need unattended publishing -- see the README." }
+    },
+    "allowCredCheck": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": { "description": "Allow the opt-in default-credential check against printers already in this tool's inventory. See the README's legal note before enabling." }
+    },
+    "secretKeySeed": {
+      "type": "securestring",
+      "defaultValue": "[newGuid()]",
+      "metadata": { "description": "Auto-generated, fresh per deployment -- do not pass your own value. newGuid() is only legal as a parameter default, which is why this exists as a separate parameter rather than being generated inline." }
+    }
+  },
+  "variables": {
+    "webAppName": "[parameters('appName')]",
+    "planName": "[format('{0}-plan', variables('webAppName'))]",
+    "storageAccountName": "[toLower(format('pdstg{0}', uniqueString(resourceGroup().id)))]",
+    "fileShareName": "data",
+    "baseUrl": "[format('https://{0}.azurewebsites.net', variables('webAppName'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "[variables('storageAccountName')]",
+      "location": "[parameters('location')]",
+      "sku": { "name": "Standard_LRS" },
+      "kind": "StorageV2",
+      "properties": { "minimumTlsVersion": "TLS1_2" }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/fileServices/shares",
+      "apiVersion": "2023-01-01",
+      "name": "[format('{0}/default/{1}', variables('storageAccountName'), variables('fileShareName'))]",
+      "dependsOn": ["[resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName'))]"]
+    },
+    {
+      "type": "Microsoft.Web/serverfarms",
+      "apiVersion": "2023-01-01",
+      "name": "[variables('planName')]",
+      "location": "[parameters('location')]",
+      "sku": { "name": "[parameters('sku')]" },
+      "kind": "linux",
+      "properties": { "reserved": true }
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2023-01-01",
+      "name": "[variables('webAppName')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/serverfarms', variables('planName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts/fileServices/shares', variables('storageAccountName'), 'default', variables('fileShareName'))]"
+      ],
+      "kind": "app,linux,container",
+      "properties": {
+        "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', variables('planName'))]",
+        "httpsOnly": true,
+        "siteConfig": {
+          "linuxFxVersion": "[format('DOCKER|{0}', parameters('containerImage'))]",
+          "alwaysOn": true,
+          "ftpsState": "Disabled",
+          "minTlsVersion": "1.2",
+          "azureStorageAccounts": {
+            "data": {
+              "type": "AzureFiles",
+              "accountName": "[variables('storageAccountName')]",
+              "shareName": "[variables('fileShareName')]",
+              "mountPath": "/data",
+              "accessKey": "[listKeys(resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName')), '2023-01-01').keys[0].value]"
+            }
+          },
+          "appSettings": [
+            { "name": "WEBSITES_PORT", "value": "8080" },
+            { "name": "DATA_DIR", "value": "/data" },
+            { "name": "BASE_URL", "value": "[variables('baseUrl')]" },
+            { "name": "TENANT_ID", "value": "[parameters('tenantId')]" },
+            { "name": "CLIENT_ID", "value": "[parameters('clientId')]" },
+            { "name": "CLIENT_SECRET", "value": "[parameters('clientSecret')]" },
+            { "name": "SECRET_KEY", "value": "[parameters('secretKeySeed')]" },
+            { "name": "GROUP_PREFIX", "value": "[parameters('groupPrefix')]" },
+            { "name": "ALLOW_API_PUBLISH", "value": "[string(parameters('allowApiPublish'))]" },
+            { "name": "ALLOW_CRED_CHECK", "value": "[string(parameters('allowCredCheck'))]" }
+          ]
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "url": { "type": "string", "value": "[variables('baseUrl')]" },
+    "redirectUriToRegister": {
+      "type": "string",
+      "value": "[format('{0}/auth/callback', variables('baseUrl'))]"
+    },
+    "defaultHostName": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Web/sites', variables('webAppName'))).defaultHostName]",
+      "metadata": { "description": "CNAME target for a custom domain -- see deploy/custom-domain.md." }
+    },
+    "customDomainVerificationId": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Web/sites', variables('webAppName'))).customDomainVerificationId]",
+      "metadata": { "description": "TXT value for asuid.<label> -- see deploy/custom-domain.md." }
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block body %}
+{% if not result %}
+<h2>Install PrintDeploy</h2>
+<p>However this container got here -- a cloud marketplace's "Deploy" button, <code>docker compose
+up</code>, or a manual checkout -- this is the one-time step that happens the moment it starts
+against an empty data directory. Nothing here talks to Microsoft yet; it only prepares this
+instance, then hands you to Entra sign-in.</p>
+
+<h2>Permissions this app will ask your tenant admin to grant</h2>
+<table><tr><th>Permission</th><th>Why</th></tr>
+{% for scope, why in required %}<tr><td><code>{{ scope }}</code></td><td>{{ why }}</td></tr>{% endfor %}
+</table>
+
+<form method="post">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<h2>Optional, higher-trust permissions</h2>
+<p><small>Each of these is a standing grant that works even with nobody signed in. Leave them
+unchecked unless you specifically need the feature -- you can turn them on later from the
+README's instructions.</small></p>
+{% for opt in optional %}
+<label><input type="checkbox" name="optional" value="{{ opt.key }}" style="width:auto;display:inline;margin-right:8px">
+{{ opt.permission }}</label>
+<small>{{ opt.detail }}</small>
+{% endfor %}
+<p><button class="primary">Install</button></p>
+</form>
+{% else %}
+<h2>Installed</h2>
+<p>This instance is initialized. Here's exactly what just happened:</p>
+<ul>
+<li>Generated a fresh <code>VAULT_KEY</code> (a Fernet key) -- this instance's own encryption key
+for saved printer credentials and SNMP communities. It took effect immediately for this running
+process.</li>
+<li>Generated a fresh <code>SECRET_KEY</code> -- signs the session cookie. <strong>Save both
+values below into this instance's environment (or your cloud host's secret store) now</strong>:
+a real deploy writes these to the container's env vars or a Key Vault reference before start-up,
+so they survive a restart. This running process will keep working either way until it restarts.</li>
+<li>Initialized the data store (printers, drivers, the credential vault, API keys, discovery
+state) -- already done the moment this process started; there was nothing left to create.</li>
+<li>Recorded this install, with the optional permissions you granted:
+{{ ", ".join(result.granted) if result.granted else "none" }}.</li>
+</ul>
+<table><tr><th>Name</th><th>Value</th></tr>
+<tr><td>VAULT_KEY</td><td><code>{{ result.secrets.VAULT_KEY }}</code></td></tr>
+<tr><td>SECRET_KEY</td><td><code>{{ result.secrets.SECRET_KEY }}</code></td></tr>
+{% for opt in optional if opt.key in result.granted %}<tr><td>{{ opt.env }}</td><td><code>true</code></td></tr>{% endfor %}
+</table>
+{% if result.granted %}<p><small>The optional permissions you checked are recorded, but -- like
+<code>SECRET_KEY</code> above -- the env vars that actually switch them on (listed in the table)
+only take effect on this instance's <strong>next</strong> restart, the same as a real deployment:
+there's nobody to ask "are you sure?" mid-process for something this sensitive. Diagnostics will
+show them as off until then.</small></p>{% endif %}
+<p><strong>Next:</strong> sign in as a tenant admin to grant the permissions listed above (this
+is where the real Entra AD consent screen appears), then use Quick setup to add your first
+printer and publish it to Intune.</p>
+<p><a class="button primary" href="{{ url_for('login') }}">Continue to sign-in</a></p>
+{% endif %}
+{% endblock %}

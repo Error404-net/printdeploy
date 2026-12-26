@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>Quick setup <small>For 1 to 5 known printers. For LPR, subnets, filters or macOS/Linux, use "Add printer" instead.</small></h2>
+{% if not drivers %}<p>Upload a driver first, from the main Printers page.</p>
+{% else %}
+<form method="post">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<p>Add each printer, then choose who gets all of them and publish once.</p>
+{% for row in rows %}<fieldset style="border:1px solid #8884;border-radius:6px;padding:10px;margin:10px 0">
+<label>Name <input name="name" value="{{ row.name }}"></label>
+<label>IP address <input name="address" value="{{ row.address }}"></label>
+<label>Model <select name="driver">{% for id, d in drivers.items() %}<optgroup label="{{ d.name }}">
+{% for m in d.models %}<option value="{{ id }}|{{ m }}" {{ 'selected' if row.driver == id ~ '|' ~ m }}>{{ m }}</option>{% endfor %}
+</optgroup>{% endfor %}</select></label>
+</fieldset>{% endfor %}
+<p><button name="add_row" value="1">Add another printer ({{ rows|length }} of 5)</button></p>
+<label for="target_type">Who gets these</label><select id="target_type" name="target_type">
+<option value="group" {{ 'selected' if target_type != 'all_devices' }}>An existing group</option>
+<option value="all_devices" {{ 'selected' if target_type == 'all_devices' }}>All devices</option></select>
+<label for="group">Group name <small>Exact name of an existing group, e.g. from the Groups page.</small></label>
+<input id="group" name="group" value="{{ group }}">
+<p><button class="primary" name="finish" value="1">Create and publish</button></p>
+</form>
+{% endif %}
+{% endblock %}

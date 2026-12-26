@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>{{ p.name }}'s web page</h2>
+<p>Shown through this app using the saved sign-in. Links or buttons on pages with absolute URLs or
+heavy JavaScript may not work; open the printer directly on the network if so.</p>
+<iframe src="{{ url_for('console_proxy', printer_id=p.id, subpath='') }}" style="width:100%;height:70vh;border:1px solid #8884"></iframe>
+{% endblock %}

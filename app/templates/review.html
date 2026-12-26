@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>Review before publishing</h2>
+<table>
+<tr><th>Intune app</th><td>Printer - {{ p.name }} ({{ 'update' if p.app_id else 'new' }})</td></tr>
+<tr><th>Driver model</th><td>{{ p.model }}</td></tr>
+<tr><th>Connection</th><td>{{ p.address }} — {{ 'LPR queue ' ~ p.queue if p.protocol == 'lpr' else 'raw TCP port ' ~ p.port }}</td></tr>
+<tr><th>Assignment</th><td>{{ {'required':'Install automatically','available':'Offer in Company Portal','uninstall':'Remove from devices'}[p.intent] }}</td></tr>
+<tr><th>Groups</th><td>{{ p.groups|join(', ') or 'None (not assigned)' }}</td></tr>
+<tr><th>Subnets</th><td>{{ p.subnets|join(', ') or 'Any' }}</td></tr>
+</table>
+<p>Publishing replaces this app's existing assignments with the groups above.</p>
+<form method="post" action="{{ url_for('publish', printer_id=p.id) }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<button class="primary">Publish to Intune</button> <a class="button" href="{{ url_for('edit', printer_id=p.id) }}">Change</a></form>
+{% endblock %}

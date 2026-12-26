@@ -1,0 +1,9 @@
+services:
+  printdeploy:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]   # put a TLS reverse proxy in front for anything but local use
+    env_file: .env
+    volumes: ["printdeploy-data:/data"]
+    restart: unless-stopped
+volumes:
+  printdeploy-data:

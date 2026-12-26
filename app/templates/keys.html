@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>API keys</h2>
+<p>REST: <code>/api/v1</code> (<code>openapi.json</code>) · MCP: <code>/mcp</code></p>
+{% if new_key %}<p class="flash">Copy this key now. It is not shown again:<br><code>{{ new_key }}</code></p>{% endif %}
+{% if items %}<table><tr><th>Name</th><th>Scopes</th><th>Expires</th><th></th></tr>
+{% for id, k in items.items() %}<tr><td>{{ k.name }}</td><td>{{ k.scopes|join(', ') }}</td><td>{{ k.expires[:10] }}</td>
+<td><form method="post" action="{{ url_for('key_revoke', key_id=id) }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button>Revoke</button></form></td></tr>{% endfor %}</table>{% endif %}
+<form method="post" action="{{ url_for('keys_page') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="name">Name</label><input id="name" name="name" required>
+{% for scope, text in scopes.items() %}<label><input type="checkbox" style="width:auto" name="scope" value="{{ scope }}"> {{ scope }} <small>{{ text }}</small></label>{% endfor %}
+<label for="days">Expires after (days)</label><input id="days" name="days" value="90">
+<p><button class="primary">Create key</button></p></form>
+{% endblock %}

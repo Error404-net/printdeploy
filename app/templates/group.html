@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>{{ group.displayName }}</h2>
+<h2>Printers for this group</h2>
+<form method="post" action="{{ url_for('group_printers', group_id=group.id) }}"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+{% for id, p in printers.items() %}<label><input type="checkbox" style="width:auto" name="printer" value="{{ id }}" {{ 'checked' if group.displayName in p.groups }}> {{ p.name }} <small>{{ p.address }}</small></label>
+{% else %}<p>No printers yet.</p>{% endfor %}
+<p><button class="primary">Save</button> <small>Then publish the changed printers from the Printers page.</small></p></form>
+
+<h2>Members</h2>
+<table>{% for m in members %}<tr><td>{{ m.name }}</td><td>{{ m.kind }}</td>
+<td><form method="post" action="{{ url_for('group_remove', group_id=group.id) }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="member" value="{{ m.id }}"><button>Remove</button></form></td></tr>
+{% else %}<tr><td>No members.</td></tr>{% endfor %}</table>
+<form method="post" action="{{ url_for('group_add', group_id=group.id) }}"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="kind">Add</label><select id="kind" name="kind"><option value="user">Users (sign-in name)</option><option value="device">Devices (name)</option><option value="group">Groups (name), nested</option></select>
+<label for="names">One per line</label><textarea id="names" name="names" rows="4" required></textarea>
+<p><button>Add members</button></p></form>
+{% endblock %}

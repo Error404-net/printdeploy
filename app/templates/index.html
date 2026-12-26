@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block head %}{% if busy %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block body %}
+<h2>Printers</h2>
+{% if printers %}<table><tr><th>Name</th><th>Address</th><th>Model</th><th>Status</th><th></th></tr>
+{% for id, p in printers.items() %}{% set j = jobs.get(id) %}
+<tr><td><a href="{{ url_for('edit', printer_id=id) }}">{{ p.name }}</a></td><td>{{ p.address }}</td><td>{{ p.model }}</td>
+<td>{% if j and (j.running or j.error) %}<span class="{{ 'error' if j.error }}">{{ j.status }}</span>
+{% elif p.published %}Published{% else %}<a href="{{ url_for('review', printer_id=id) }}">Not published</a>{% endif %}</td>
+<td><form method="post" action="{{ url_for('query_printer', printer_id=id) }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button>Query</button></form></td></tr>
+{% endfor %}</table>{% else %}<p>No printers yet.</p>{% endif %}
+{% set changed = printers.values()|rejectattr('published')|list|length %}
+{% if changed %}<form method="post" action="{{ url_for('publish_changed') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}">
+<p><button>Publish all {{ changed }} changed</button> <small>Publishes without the review step and replaces each app's assignments.</small></p></form>{% endif %}
+<form method="post" action="{{ url_for('bulk_snmp') }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label>Set on selected printers (SNMP, needs the write community):
+<select name="field" style="width:auto;display:inline"><option value="contact">Contact</option><option value="location">Location</option></select>
+<input name="value" placeholder="value" style="width:auto;display:inline">
+<input name="community" placeholder="write community" style="width:auto;display:inline"></label>
+{% for id, p in printers.items() %}<label><input type="checkbox" style="width:auto" name="printer" value="{{ id }}"> {{ p.name }}</label>{% endfor %}
+<p><button>Apply</button></p></form>
+{% if drivers %}<p><a class="button primary" href="{{ url_for('edit') }}">Add printer</a></p>
+<form method="post" action="{{ url_for('import_printers') }}" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="csv">Import from CSV <small>Columns: name, address, model; optional protocol, port, queue, groups, subnets, intent. Separate several groups or subnets with ;</small></label>
+<input id="csv" type="file" name="csv" accept=".csv" required> <button>Import</button></form>{% endif %}
+
+<h2>Drivers</h2>
+{% if drivers %}<table><tr><th>Upload</th><th>Models</th></tr>
+{% for d in drivers.values() %}<tr><td>{{ d.name }}</td><td>{{ d.models|join(', ') }}</td></tr>{% endfor %}</table>
+{% else %}<p>Upload a driver to start.</p>{% endif %}
+<form method="post" action="{{ url_for('upload_driver') }}" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="driver">Driver zip <small>The folder with the .inf, .cat and driver files, zipped.</small></label>
+<input id="driver" type="file" name="driver" accept=".zip" required> <button>Upload</button></form>
+{% endblock %}

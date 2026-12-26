@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>AI onboarding: {{ p.name }}</h2>
+<p><small>The AI only ever <strong>proposes</strong> a change. Nothing is sent to the printer
+until you review the proposal below and click Apply. Treat the proposal as a suggestion from
+something that read the printer's own page content -- check it makes sense before applying it,
+the same as you would a script someone else wrote.</small></p>
+
+<form method="post">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<label for="goal">What do you want configured?</label>
+<input id="goal" name="goal" placeholder='e.g. "Set the SNMP write community to printdeploy1" or "Configure scan to email via smtp.example.com"' required>
+<p><button class="primary">Ask the AI</button></p>
+</form>
+
+{% if result %}
+<h2>Transcript</h2>
+<ul>
+{% for step in result.transcript %}<li><small>
+{% if step.fetched %}Fetched {{ step.fetched }} ({{ step.forms_found }} form(s) found){% if step.error %} -- {{ step.error }}{% endif %}
+{% elif step.ai_reply %}AI: {{ step.ai_reply }}
+{% elif step.refused %}Refused to touch {{ step.refused }} ({{ step.reason }})
+{% endif %}
+</small></li>{% endfor %}
+</ul>
+{% if result.done_reason %}<p>{{ result.done_reason }}</p>{% endif %}
+{% endif %}
+
+{% if pending %}
+<h2>Proposed change</h2>
+<p>Goal: <em>{{ pending.goal }}</em></p>
+<p>{{ pending.proposal.method | upper }} <code>{{ pending.proposal.action }}</code></p>
+{% if pending.proposal.changes %}
+<table><tr><th>Field</th><th>Current value</th><th>Proposed value</th></tr>
+{% for k, c in pending.proposal.changes.items() %}<tr><td>{{ k }}</td>
+<td>{{ c.old or '(empty)' }}</td><td><strong>{{ c.new or '(empty)' }}</strong></td></tr>{% endfor %}
+</table>
+{% else %}<p><em>The proposed values match what's already there — applying this would change nothing.</em></p>{% endif %}
+<details><summary>Other fields this form submission would also send, unchanged</summary>
+<table>{% for k, v in pending.proposal.fields.items() if k not in pending.proposal.changes %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table>
+</details>
+<form method="post" action="{{ url_for('ai_onboard_apply', printer_id=p.id) }}" style="display:inline">
+<input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="primary">Apply this change</button></form>
+<form method="post" action="{{ url_for('ai_onboard_discard', printer_id=p.id) }}" style="display:inline">
+<input type="hidden" name="csrf" value="{{ session.csrf }}"><button>Discard</button></form>
+{% endif %}
+{% endblock %}

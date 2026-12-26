@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>Diagnostics</h2>
+<p><small>Config/wiring sanity, not a guarantee. "OK" means nothing obviously wrong was found,
+not that every permission or credential has been fully exercised.</small></p>
+<table><tr><th>Check</th><th>Status</th><th>Detail</th></tr>
+{% for c in checks %}<tr>
+<td>{{ c.name }}</td>
+<td>{% if c.status == 'ok' %}OK{% elif c.status == 'warn' %}Warning{% else %}Fail{% endif %}</td>
+<td>{{ c.detail }}</td>
+</tr>{% endfor %}
+</table>
+{% endblock %}
