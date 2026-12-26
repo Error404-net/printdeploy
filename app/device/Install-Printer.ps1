@@ -8,6 +8,19 @@ try {
     $c = Get-Content "$PSScriptRoot\printer.json" -Raw -Encoding UTF8 | ConvertFrom-Json
     $key = "HKLM:\SOFTWARE\PrintDeploy\$($c.id)"
 
+    # A policy-set address/port/queue (Intune Configuration Profile, see setup/PrintDeploy.admx)
+    # overrides the baked-in one, so an admin can redirect an already-deployed printer without
+    # republishing its app. Value name is the printer's id; value is "address" or "address,port"
+    # (raw) or "address,queue" (LPR).
+    $override = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\PrintDeploy\Overrides' -ErrorAction SilentlyContinue).($c.id)
+    if ($override) {
+        $parts = $override -split ',', 2
+        $c.address = $parts[0].Trim()
+        if ($parts.Count -gt 1 -and $parts[1].Trim()) {
+            if ($c.protocol -eq 'lpr') { $c.queue = $parts[1].Trim() } else { $c.port = [int]$parts[1].Trim() }
+        }
+    }
+
     Set-Service Spooler -StartupType Automatic
     Start-Service Spooler
     if (-not (Get-PrinterDriver -Name $c.model -ErrorAction SilentlyContinue)) {
@@ -35,6 +48,26 @@ try {
     if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
     Set-ItemProperty $key -Name Name -Value $c.name
     Set-ItemProperty $key -Name Revision -Value $c.revision
+
+    # Only a subnet-targeted printer needs the roaming check -- one with no subnets stays
+    # installed everywhere, so there is nowhere for it to "leave".
+    if ($c.subnets -and $c.subnets.Count -gt 0) {
+        $taskName = "PrintDeploy-Follow-$($c.id)"
+        if (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+            $dir = Join-Path $env:ProgramData "PrintDeploy\Follow\$($c.id)"
+            New-Item $dir -ItemType Directory -Force | Out-Null
+            Copy-Item "$PSScriptRoot\Follow.ps1", "$PSScriptRoot\printer.json" $dir -Force
+            $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dir\Follow.ps1`""
+            $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration ([TimeSpan]::MaxValue)
+            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+            Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User 'SYSTEM' -Force | Out-Null
+        } else {
+            # A republish can change the subnet list or the printer's own address -- refresh the
+            # copy Follow.ps1 actually reads, not just the one next to this install script.
+            Copy-Item "$PSScriptRoot\printer.json" (Join-Path $env:ProgramData "PrintDeploy\Follow\$($c.id)") -Force
+        }
+    }
+
     Write-Host "Installed '$($c.name)' on $port"
     exit 0
 } catch {

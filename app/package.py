@@ -28,7 +28,7 @@ def script(name, config):
 
 
 def build(printer, driver_dir):
-    files = {n: (DEVICE / n).read_bytes() for n in ("Install-Printer.ps1", "Uninstall-Printer.ps1")}
+    files = {n: (DEVICE / n).read_bytes() for n in ("Install-Printer.ps1", "Uninstall-Printer.ps1", "Follow.ps1")}
     files["printer.json"] = json.dumps(device_config(printer), indent=2).encode()
     return pack(files, "Install-Printer.ps1", driver_dir)
 

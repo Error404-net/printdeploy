@@ -15,6 +15,8 @@ try {
         }
         Remove-Item $key -Recurse -Force
     }
+    Unregister-ScheduledTask -TaskName "PrintDeploy-Follow-$($c.id)" -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $env:ProgramData "PrintDeploy\Follow\$($c.id)") -Recurse -Force -ErrorAction SilentlyContinue
     exit 0
 } catch {
     Write-Host "ERROR: $($_.Exception.Message)"

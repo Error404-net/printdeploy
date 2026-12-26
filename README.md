@@ -163,6 +163,23 @@ matching `(device.model -eq "ZT411")`, included or excluded. This needs the
 install must add it and re-consent: run `setup/New-AppRegistration.ps1`
 again, or add the permission and consent directly in Entra.
 
+## [ ROAMING AND POLICY OVERRIDES ]
+Two ways to keep a printer right without republishing its app:
+
+- **Leaves the subnet, loses the printer.** A printer with subnets set gets
+  a local, 15-minute check on the device, not just the one-time install
+  check. It removes the printer as soon as the device is no longer on any
+  listed subnet, rather than waiting on Intune's own detection cycle (which
+  can take up to a day).
+- **Policy overrides** redirect an already-deployed printer to a new
+  address, port, or LPR queue with no repackage or re-upload. Import
+  `setup/PrintDeploy.admx` (and `setup/en-US/PrintDeploy.adml`) into Intune
+  (Devices > Configuration > Import ADMX), then build a profile from the
+  "PrintDeploy" category's "Printer address overrides" list. Each entry's
+  value name is the printer's id (from its edit page URL); the value is
+  `address` or `address,port` (raw) or `address,queue` (LPR). Devices pick
+  it up at their next detection cycle, same as any other profile.
+
 ## [ QUICK SETUP ]
 **Quick setup** is a short wizard for the common case: 1 to 5 already-known
 printers, one target (a group or all devices), one publish. Upload a driver
@@ -333,8 +350,10 @@ test page prints, and that **Remove from devices** takes it away cleanly.
 ## [ LIMITS OF THIS VERSION ]
 - Network printers over raw TCP or LPR, on x64 Windows only. No shared
   (`\\server\printer`) queues, and no ARM64 support.
-- Subnets only decide where a printer gets installed. A printer is not
-  removed when a laptop leaves that subnet.
+- A subnet-targeted printer is removed within about 15 minutes of leaving
+  every listed subnet (see "Roaming and policy overrides"), not switched
+  to whichever other printer is nearest. Each printer is still one app for
+  one address; there is no single app that follows a device between sites.
 - No install-status page (use the app's own page in Intune instead), no
   driver deletion, and no approval step.
 - A very large driver on a slow link may outlast the storage upload link.

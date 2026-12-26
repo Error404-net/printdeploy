@@ -9,6 +9,19 @@ clicking through the actual web UI. That is real verification of the code's own 
 the same as a pilot on a real tenant, and the two should not be conflated when deciding this is
 "done."
 
+## Project housekeeping (not a feature, but worth tracking)
+
+- Pushed to a real, public GitHub repo: https://github.com/Error404-net/printdeploy. README and
+  `deploy/README.md` restyled to NFO/bracket-heading house format. Full `.gitignore` (secrets,
+  Python/build artifacts, runtime data, editor/OS cruft, logs).
+- A real domain, mentioned once as a worked example in `deploy/custom-domain.md`, was scrubbed
+  from that file and then from git history itself (`git checkout --orphan`, squash to one commit,
+  force-push) at the owner's explicit request, after flagging that a plain new commit would not
+  remove it from already-pushed history. Also self-caught and fixed in the same pass: the commit
+  author email had been set to the owner's real address rather than a noreply one, without asking
+  first — now `jesse@users.noreply.github.com` on every commit. Residual, disclosed risk: GitHub
+  does not instantly garbage-collect the now-unreferenced old commits.
+
 ## Built and verified this way
 
 - **Driver packaging and Intune publish.** Upload a driver zip → parse x64 models from the INF →
@@ -43,6 +56,23 @@ the same as a pilot on a real tenant, and the two should not be conflated when d
   the queue logic.
   *Gap:* only SNMP and reachability are relayed. The web-console proxy (below) is not — it still
   needs direct reachability from the server.
+- **Roaming removal and policy overrides.** New this session, prompted by comparing against a
+  sibling PowerShell-only project (`zebra-intune`) for ideas worth generalizing to any printer.
+  Two additions: (1) a subnet-targeted printer now registers a 15-minute local scheduled task
+  (`Follow.ps1`) that removes the printer as soon as the device leaves every listed subnet, instead
+  of only at install time, waiting on Intune's own requirement re-evaluation (up to ~a day); (2)
+  an ADMX/ADML pair (`setup/PrintDeploy.admx`) lets an admin redirect an already-deployed printer's
+  address/port/queue via an Intune Configuration Profile, with `Detect.ps1` checking the printer's
+  actual port against the active override (or its absence) so drift in either direction is caught
+  and repaired at the next normal detection cycle — no republish. Covered by new cases in
+  `tests/Test-Device.ps1`, run against real PowerShell 7.4.6 (installed this session; wasn't on
+  the box before) with fake registry/printer/scheduled-task/network cmdlets.
+  *Gap:* this is "remove promptly when you leave" and "redirect without republishing," not
+  zebra-intune's fuller "one app that auto-switches between several sites' printers as a laptop
+  roams between them" — see "Not built yet" below for why that's scoped out for now.
+- `setup/New-AppRegistration.ps1` now supports `-WhatIf` (one `ShouldProcess` guard around the
+  whole create sequence, since each step needs the ID the last one returned) — a safe dry run
+  before it creates real Entra resources. Parse-checked; not run against a real tenant.
 - **Credential vault.** Fernet-encrypted (`VAULT_KEY`), per-printer web-console login and now also
   a per-printer SNMP write community, so bulk SNMP config doesn't need retyping it. Never returned
   by any API/UI; `VaultDisabled` if `VAULT_KEY` isn't set.
@@ -113,8 +143,9 @@ the same as a pilot on a real tenant, and the two should not be conflated when d
   absolute URL may partially break inside the proxy. Documented, not fixed.
 - **Relay's SNMP SET success signal** is inferred from whether the printer's SET reply decodes
   (string echoed back vs. `null`), not a hard protocol guarantee for every vendor's agent.
-- **Azure deploy**: this sandbox has no Docker daemon and no `az`/`bicep` CLI, so the Dockerfile and
-  any ARM/Bicep template cannot be built or validated here — only hand-reviewed.
+- **Azure deploy**: see item 3 under "Not built yet" below for what was and wasn't actually
+  tested — a Docker daemon turned out to be available this session, so this is no longer
+  hand-review-only, but real `az`/Azure resources are still untested.
 
 ## Not built yet (ranked)
 
@@ -167,11 +198,26 @@ the same as a pilot on a real tenant, and the two should not be conflated when d
    unverified. deploy/README.md's "Honesty check" spells out exactly this line between what was
    and wasn't tested, and tells the admin to validate and do a first deploy into a throwaway
    resource group before trusting it with a real tenant.
-4. **Console-proxy relaying.** Extending the relay to tunnel the web-console proxy itself (not
+
+   **Custom domain.** `deploy/azuredeploy.json` now outputs `defaultHostName` and
+   `customDomainVerificationId`; `deploy/custom-domain.md` walks through the two DNS records
+   (CNAME + `asuid.` TXT), waiting for propagation, binding the hostname, and issuing the free
+   App Service managed certificate — the standard Azure pattern, documented as genuinely
+   two-phase (the bind step fails, not errors, until the records propagate) and never run
+   against a real Azure DNS zone or App Service resource from here.
+4. **One app per site following a roaming device across sites.** A sibling PowerShell-only
+   project (`zebra-intune`) has an "Auto" mode: one package with every site's printer embedded,
+   picked by the device's current subnet and re-picked as it roams — not just install-once-and-
+   remove (which PrintDeploy now also has, see "Roaming removal and policy overrides" above).
+   Generalizing that to arbitrary vendors/models means a new entity (a set of subnet → printer
+   mappings sharing one app, not today's one-printer-one-app model) and was scoped out this
+   session in favor of the smaller, backward-compatible fix. Worth a second look if fleets with
+   many multi-site roaming users ask for it specifically.
+5. **Console-proxy relaying.** Extending the relay to tunnel the web-console proxy itself (not
    just SNMP/reachability), so "Open web page" also works for off-site printers. Needs a
    binary-safe HTTP-over-job-queue design; deferred because the existing proxy already has the
    "doesn't rewrite links" limitation above it, so a relayed version would inherit that too.
-5. **SharePoint tenant theme** as a fallback/extra source beyond Entra company branding.
+6. **SharePoint tenant theme** as a fallback/extra source beyond Entra company branding.
 
 ## Security posture (unchanged this session, still true)
 

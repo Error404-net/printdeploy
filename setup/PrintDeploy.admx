@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Lets an admin redirect an already-deployed printer to a new address, port or LPR queue, with
+  no republish or re-upload of its Win32 app. See "Policy overrides" in the main README.
+  Import into Intune: Devices > Configuration > Import ADMX, then build a Settings catalog or
+  Administrative Templates profile from the imported "PrintDeploy" category. Each list entry's
+  "Value name" is the printer's id (from its edit page URL in PrintDeploy); "Value" is the new
+  address, or "address,port" (raw) or "address,queue" (LPR).
+-->
+<policyDefinitions revision="1.0" schemaVersion="1.0">
+  <policyNamespaces>
+    <target prefix="printdeploy" namespace="PrintDeploy.Policies"/>
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0"/>
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_PrintDeploy" displayName="$(string.SUPPORTED_PrintDeploy)"/>
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="PrintDeploy" displayName="$(string.PrintDeploy)"/>
+  </categories>
+  <policies>
+    <policy name="PrintDeployOverrides" class="Machine" displayName="$(string.Overrides)"
+            explainText="$(string.Overrides_Help)" key="SOFTWARE\Policies\PrintDeploy\Overrides"
+            presentation="$(presentation.Overrides)">
+      <parentCategory ref="PrintDeploy"/>
+      <supportedOn ref="SUPPORTED_PrintDeploy"/>
+      <elements>
+        <list id="OverridesList" key="SOFTWARE\Policies\PrintDeploy\Overrides" explicitValue="true"/>
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

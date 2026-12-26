@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources revision="1.0" schemaVersion="1.0">
+  <displayName/>
+  <description/>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_PrintDeploy">PrintDeploy</string>
+      <string id="PrintDeploy">PrintDeploy</string>
+      <string id="Overrides">Printer address overrides</string>
+      <string id="Overrides_Help">Redirect an already-deployed printer to a new address without republishing its app. Value name: the printer's id, from its edit page URL in PrintDeploy. Value: the new address, optionally followed by ",port" (raw protocol) or ",queue" (LPR) to also change that -- leave it off to keep the one baked into the package. Devices pick this up at their next detection cycle, same as any other Intune Configuration Profile.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="Overrides">
+        <listBox refId="OverridesList">Overrides</listBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>
